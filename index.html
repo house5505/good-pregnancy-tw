@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>好孕攻略｜2026–2027 孕婦與寶寶優惠指南</title>
+  <meta name="description" content="2026年底～2027 台灣（桃園生活圈詳解）孕婦與寶寶實測優惠、政府補助、產檢待產包與避雷打卡工具，支援手機、平板與電腦全裝置使用" />
+  <meta name="theme-color" content="#141210" id="theme-color-meta" />
+
+  <!-- 全平台 PWA 設定（iOS Safari / Android Chrome / 桌面瀏覽器皆通用） -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="好孕攻略" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-header">
+      <div class="brand-title">
+        <span>🤰 好孕攻略</span>
+        <span class="brand-pill" id="data-version-pill">2026–2027 實測版</span>
+      </div>
+      <nav class="desktop-nav" aria-label="桌面主導覽列">
+        <button type="button" class="nav-item active" data-tab="timeline">📅 時間軸</button>
+        <button type="button" class="nav-item" data-tab="all">🎁 全部優惠</button>
+        <button type="button" class="nav-item" data-tab="stores">🗺️ 在地門市</button>
+        <button type="button" class="nav-item" data-tab="tools">🧳 孕期工具</button>
+        <button type="button" class="nav-item" data-tab="settings">⚙️ 同步與設定</button>
+      </nav>
+      <div class="header-right">
+        <button type="button" class="theme-toggle-btn" id="install-pwa-btn" style="display:none;">⬇️ 安裝</button>
+        <button type="button" class="theme-toggle-btn" id="theme-toggle-btn" aria-label="切換深淺色模式">☀️ 淺色</button>
+      </div>
+    </header>
+
+    <section class="hero-card" aria-label="孕期進度總覽">
+      <div class="hero-left">
+        <div class="hero-row">
+          <div>
+            <div class="hero-week-label">目前推估孕期</div>
+            <div class="hero-week-value" id="hero-week">計算中…</div>
+            <div class="hero-sub" id="hero-sub">預產期載入中…</div>
+          </div>
+          <button type="button" class="hero-due-btn" id="hero-due-btn">改預產期 ✎</button>
+        </div>
+        <div class="baby-progress-wrap">
+          <div class="baby-progress-top">
+            <span id="hero-baby-size">🌱 寶寶長大中…</span>
+            <span id="hero-pct">0%</span>
+          </div>
+          <div class="baby-progress-track">
+            <div class="baby-progress-fill" id="hero-progress-fill" style="width:0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-stats">
+        <div class="hero-stat">
+          <div class="hero-stat-num" id="stat-progress">0 / 0</div>
+          <div class="hero-stat-label">已領攻略進度</div>
+        </div>
+        <div class="hero-stat">
+          <div class="hero-stat-num" id="stat-pending">0 筆</div>
+          <div class="hero-stat-label">⏳ 審核／寄送中</div>
+        </div>
+        <div class="hero-stat">
+          <div class="hero-stat-num" id="stat-cash-done">$0</div>
+          <div class="hero-stat-label" id="stat-cash-label">已入袋 / 共 $0</div>
+        </div>
+      </div>
+    </section>
+
+    <main id="main-view"></main>
+  </div>
+
+  <nav class="bottom-nav" aria-label="主導覽列">
+    <button type="button" class="nav-item active" data-tab="timeline">
+      <span class="nav-icon">📅</span>
+      <span>時間軸</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="all">
+      <span class="nav-icon">🎁</span>
+      <span>優惠</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="stores">
+      <span class="nav-icon">🗺️</span>
+      <span>門市</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="tools">
+      <span class="nav-icon">🧳</span>
+      <span>孕期工具</span>
+    </button>
+    <button type="button" class="nav-item" data-tab="settings">
+      <span class="nav-icon">⚙️</span>
+      <span>設定</span>
+    </button>
+  </nav>
+
+  <div class="modal-backdrop" id="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-sheet" id="modal-body"></div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="./data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
