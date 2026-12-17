@@ -1,4 +1,4 @@
-const CACHE_NAME = 'good-pregnancy-tw-v5-luxury-20261217';
+const CACHE_NAME = 'good-pregnancy-tw-v6-cloud-sync-20261217';
 const ASSETS = [
   './',
   './index.html',

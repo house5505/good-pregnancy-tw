@@ -1,8 +1,11 @@
 (function () {
   const STORAGE_KEY = 'good_pregnancy_tw_state_v1';
   const REMOTE_CACHE_KEY = 'good_pregnancy_tw_remote_offers_v1';
+  const CLOUD_CRED_KEY = 'good_pregnancy_tw_cloud_cred_v1';
+  const CLOUD_FILENAME = 'good-pregnancy-sync.json';
 
   const DEFAULT_STATE = {
+    updatedAt: 0,
     dueDate: window.APP_META.defaultDueDate,
     statuses: {}, // { [id]: 'pending' | 'done' | 'skipped' }
     notes: {},    // { [id]: string }
@@ -20,6 +23,10 @@
   };
 
   let state = loadState();
+  let cloudCred = loadCloudCred();
+  let cloudPushTimer = null;
+  let cloudSyncState = 'idle'; // idle | syncing | synced | error
+  let cloudLastSyncLabel = '';
   let remoteOffers = loadRemoteCache();
   let activeTab = 'timeline';
   let activeCat = 'all';
@@ -54,10 +61,191 @@
     return JSON.parse(JSON.stringify(DEFAULT_STATE));
   }
 
-  function saveState() {
+  function loadCloudCred() {
+    try {
+      const raw = localStorage.getItem(CLOUD_CRED_KEY);
+      if (!raw) return { token: '', gistId: '' };
+      const p = JSON.parse(raw);
+      return { token: String(p.token || '').trim(), gistId: String(p.gistId || '').trim() };
+    } catch {
+      return { token: '', gistId: '' };
+    }
+  }
+
+  function saveCloudCred(cred) {
+    cloudCred = { token: String(cred.token || '').trim(), gistId: String(cred.gistId || '').trim() };
+    try {
+      if (cloudCred.token) localStorage.setItem(CLOUD_CRED_KEY, JSON.stringify(cloudCred));
+      else localStorage.removeItem(CLOUD_CRED_KEY);
+    } catch {}
+    updateCloudPill();
+  }
+
+  function updateCloudPill() {
+    const pill = document.getElementById('cloud-sync-pill');
+    if (!pill) return;
+    if (!cloudCred.token || !cloudCred.gistId) {
+      pill.style.display = 'none';
+      return;
+    }
+    pill.style.display = 'inline-flex';
+    if (cloudSyncState === 'syncing') pill.textContent = '☁️ 同步中…';
+    else if (cloudSyncState === 'error') pill.textContent = '☁️ 離線暫存';
+    else pill.textContent = '☁️ 已連動';
+  }
+
+  function saveState(skipCloudPush) {
+    if (!skipCloudPush) {
+      state.updatedAt = Date.now();
+    }
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {}
+    if (!skipCloudPush && cloudCred.token && cloudCred.gistId) {
+      scheduleCloudPush();
+    }
+  }
+
+  function scheduleCloudPush() {
+    clearTimeout(cloudPushTimer);
+    cloudSyncState = 'syncing';
+    updateCloudPill();
+    cloudPushTimer = setTimeout(() => {
+      pushCloudState(true);
+    }, 1100);
+  }
+
+  async function ensurePrivateGist(token) {
+    const resp = await fetch('https://api.github.com/gists', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        description: 'Good Pregnancy TW Private Sync Data (Do Not Share)',
+        public: false,
+        files: {
+          [CLOUD_FILENAME]: {
+            content: JSON.stringify(state, null, 2)
+          }
+        }
+      })
+    });
+    if (!resp.ok) throw new Error(`建立私人雲端失敗 (HTTP ${resp.status})`);
+    const data = await resp.json();
+    return data.id;
+  }
+
+  async function pushCloudState(silent) {
+    if (!cloudCred.token || !cloudCred.gistId) return false;
+    cloudSyncState = 'syncing';
+    updateCloudPill();
+    try {
+      const resp = await fetch(`https://api.github.com/gists/${encodeURIComponent(cloudCred.gistId)}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${cloudCred.token}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          files: {
+            [CLOUD_FILENAME]: {
+              content: JSON.stringify(state, null, 2)
+            }
+          }
+        })
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      cloudSyncState = 'synced';
+      cloudLastSyncLabel = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+      updateCloudPill();
+      if (!silent) showToast('☁️ 已將最新進度同步到私人雲端！');
+      return true;
+    } catch (err) {
+      cloudSyncState = 'error';
+      updateCloudPill();
+      if (!silent) showToast(`雲端上傳失敗（已保存在本機）：${err.message}`);
+      return false;
+    }
+  }
+
+  async function pullAndMergeCloud(silent) {
+    if (!cloudCred.token || !cloudCred.gistId) return false;
+    cloudSyncState = 'syncing';
+    updateCloudPill();
+    try {
+      const resp = await fetch(`https://api.github.com/gists/${encodeURIComponent(cloudCred.gistId)}?_t=${Date.now()}`, {
+        headers: {
+          Authorization: `Bearer ${cloudCred.token}`,
+          Accept: 'application/vnd.github+json'
+        },
+        cache: 'no-store'
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const gist = await resp.json();
+      const file = gist.files && gist.files[CLOUD_FILENAME];
+      let remoteState = null;
+      if (file && file.content) {
+        try { remoteState = JSON.parse(file.content); } catch {}
+      }
+
+      const remoteTs = Number((remoteState && remoteState.updatedAt) || 0);
+      const localTs = Number(state.updatedAt || 0);
+
+      if (remoteState && remoteTs > localTs) {
+        state = {
+          ...cloneDefault(),
+          ...remoteState,
+          statuses: remoteState.statuses || {},
+          notes: remoteState.notes || {},
+          customOffers: Array.isArray(remoteState.customOffers) ? remoteState.customOffers : [],
+          prenatalQuestions: Array.isArray(remoteState.prenatalQuestions) ? remoteState.prenatalQuestions : state.prenatalQuestions,
+          bagChecked: remoteState.bagChecked || {},
+          customBagItems: Array.isArray(remoteState.customBagItems) ? remoteState.customBagItems : []
+        };
+        saveState(true);
+        applyTheme(state.theme);
+        renderMain();
+        cloudSyncState = 'synced';
+        cloudLastSyncLabel = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+        updateCloudPill();
+        if (!silent) showToast('☁️ 已同步別台裝置的最新進度！');
+        return true;
+      } else if (localTs > remoteTs) {
+        await pushCloudState(silent);
+        return true;
+      } else {
+        cloudSyncState = 'synced';
+        cloudLastSyncLabel = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+        updateCloudPill();
+        if (!silent) showToast('☁️ 電腦與手機進度已是最新一致！');
+        return true;
+      }
+    } catch (err) {
+      cloudSyncState = 'error';
+      updateCloudPill();
+      if (!silent) showToast(`雲端連線失敗（保留本機資料）：${err.message}`);
+      return false;
+    }
+  }
+
+  function handlePairingHash() {
+    const hash = window.location.hash || '';
+    if (!hash.startsWith('#pair=')) return false;
+    try {
+      const encoded = hash.slice(6);
+      const decoded = JSON.parse(decodeURIComponent(escape(atob(encoded))));
+      if (decoded && decoded.t && decoded.g) {
+        saveCloudCred({ token: decoded.t, gistId: decoded.g });
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+        showToast('🎉 手機已成功完成私人雲端配對，正在同步…');
+        return true;
+      }
+    } catch {}
+    return false;
   }
 
   function loadRemoteCache() {
@@ -702,8 +890,36 @@
       ? `☁️ 目前使用雲端資料源（共 ${remoteOffers.length} 筆）｜上次同步：${state.lastSyncedAt || '剛剛'}`
       : `📦 目前使用內建實測資料（查核日：${window.APP_META.verifiedDate}，共 ${window.OFFERS_DATA.length} 筆）`;
 
+    const cloudStatusMsg = (cloudCred.token && cloudCred.gistId)
+      ? `✅ 已啟用私人雲端自動連動（Gist: ${cloudCred.gistId.slice(0, 8)}…）${cloudLastSyncLabel ? `｜最後同步 ${cloudLastSyncLabel}` : ''}`
+      : '尚未設定（設定後，電腦與 iPhone 的預產期、打卡、產檢筆記與待產包會自動雙向連動！）';
+
     return `
       <div class="settings-grid">
+        <div class="info-panel">
+          <h3>☁️ 私人雲端自動連動（電腦 ↔ 手機即時同步）</h3>
+          <div class="sync-status-box">${escapeHtml(cloudStatusMsg)}</div>
+          <p style="margin:0 0 8px;">使用您自己的 GitHub <strong>私人 Secret Gist</strong>（免費且完全私密，別人看不到）。只要填一次 Token，之後電腦與手機就會自動同步！</p>
+          <div class="form-field">
+            <label>1. GitHub 同步金鑰（僅勾選 gist 權限即可）</label>
+            <input type="password" id="cloud-token-input" placeholder="貼上 ghp_... 金鑰" value="${escapeHtml(cloudCred.token)}" autocomplete="off" />
+          </div>
+          <div class="form-field">
+            <label>2. 私人 Gist ID（留空會自動幫您新建一個私人空間）</label>
+            <input type="text" id="cloud-gist-input" placeholder="貼上 Gist ID，或留空自動建立" value="${escapeHtml(cloudCred.gistId)}" />
+          </div>
+          <div class="backup-row">
+            <button type="button" class="btn-primary" id="save-cloud-btn">☁️ 儲存並立刻連動</button>
+            <a class="btn-soft" href="https://github.com/settings/tokens/new?scopes=gist&description=GoodPregnancySync" target="_blank" rel="noopener" style="justify-content:center;">🔑 產生金鑰 ↗</a>
+          </div>
+          ${(cloudCred.token && cloudCred.gistId) ? `
+          <div class="backup-row" style="margin-top:8px;">
+            <button type="button" class="btn-soft" id="copy-pair-link-btn" style="justify-content:center;">📲 複製手機一鍵配對網址</button>
+            <button type="button" class="btn-soft" id="disconnect-cloud-btn" style="justify-content:center;color:var(--danger);">解除本機連動</button>
+          </div>
+          ` : ''}
+        </div>
+
         <div class="info-panel">
           <h3>📅 設定預產期（自動算懷孕週數與胎兒大小）</h3>
           <p style="margin:0 0 6px;">每位準媽咪都可以在這裡輸入自己的預產期，時間軸與寶寶水果比喻會立刻自動重算！</p>
@@ -1204,6 +1420,60 @@
       });
     });
 
+    // Settings: 私人雲端自動連動
+    const saveCloudBtn = document.getElementById('save-cloud-btn');
+    if (saveCloudBtn) {
+      saveCloudBtn.addEventListener('click', async () => {
+        const token = document.getElementById('cloud-token-input').value.trim();
+        let gistId = document.getElementById('cloud-gist-input').value.trim();
+        if (!token) {
+          showToast('請先貼上您的 GitHub 同步金鑰喔！');
+          return;
+        }
+        saveCloudBtn.disabled = true;
+        saveCloudBtn.textContent = '連線驗證中…';
+        try {
+          if (!gistId) {
+            gistId = await ensurePrivateGist(token);
+          }
+          saveCloudCred({ token, gistId });
+          await pullAndMergeCloud(false);
+          renderMain();
+        } catch (err) {
+          showToast(`設定失敗：${err.message}`);
+          saveCloudBtn.disabled = false;
+          saveCloudBtn.textContent = '☁️ 儲存並立刻連動';
+        }
+      });
+    }
+
+    const copyPairBtn = document.getElementById('copy-pair-link-btn');
+    if (copyPairBtn) {
+      copyPairBtn.addEventListener('click', async () => {
+        const payload = btoa(unescape(encodeURIComponent(JSON.stringify({ t: cloudCred.token, g: cloudCred.gistId }))));
+        const base = window.location.origin + window.location.pathname;
+        const pairUrl = `${base}#pair=${payload}`;
+        try {
+          await navigator.clipboard.writeText(pairUrl);
+          showToast('📲 已複製私人配對網址！傳到自己 LINE 點開即自動完成手機連動');
+        } catch {
+          prompt('請複製以下私人配對網址（切勿分享給別人），傳到自己手機點開即可自動配對：', pairUrl);
+        }
+      });
+    }
+
+    const disconnectCloudBtn = document.getElementById('disconnect-cloud-btn');
+    if (disconnectCloudBtn) {
+      disconnectCloudBtn.addEventListener('click', () => {
+        if (confirm('確定要解除這台裝置的雲端連動嗎？（雲端備份與本機資料都會保留）')) {
+          saveCloudCred({ token: '', gistId: '' });
+          cloudSyncState = 'idle';
+          renderMain();
+          showToast('已解除本機雲端連動');
+        }
+      });
+    }
+
     // Settings
     const saveDueBtn = document.getElementById('save-due-btn');
     if (saveDueBtn) {
@@ -1358,12 +1628,31 @@
       });
     }
 
+    const cloudPill = document.getElementById('cloud-sync-pill');
+    if (cloudPill) {
+      cloudPill.addEventListener('click', () => {
+        pullAndMergeCloud(false);
+      });
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && cloudCred.token && cloudCred.gistId) {
+        pullAndMergeCloud(true);
+      }
+    });
+
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
+    const justPaired = handlePairingHash();
     applyTheme(state.theme);
+    updateCloudPill();
     renderMain();
+
+    if (cloudCred.token && cloudCred.gistId) {
+      pullAndMergeCloud(!justPaired);
+    }
 
     // 若已設定遠端持續更新網址，啟動時自動背景靜默同步（Stale-While-Revalidate）
     if (state.remoteUrl) {
