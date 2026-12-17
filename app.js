@@ -232,20 +232,35 @@
     }
   }
 
+  function parsePairingString(str) {
+    const raw = String(str || '').trim();
+    const idx = raw.indexOf('#pair=');
+    const encoded = idx >= 0 ? raw.slice(idx + 6).trim() : '';
+    if (!encoded) return null;
+    try {
+      const decoded = JSON.parse(decodeURIComponent(escape(atob(encoded))));
+      if (decoded && decoded.t && decoded.g) {
+        return { token: String(decoded.t).trim(), gistId: String(decoded.g).trim() };
+      }
+    } catch {}
+    return null;
+  }
+
   function handlePairingHash() {
     const hash = window.location.hash || '';
     if (!hash.startsWith('#pair=')) return false;
-    try {
-      const encoded = hash.slice(6);
-      const decoded = JSON.parse(decodeURIComponent(escape(atob(encoded))));
-      if (decoded && decoded.t && decoded.g) {
-        saveCloudCred({ token: decoded.t, gistId: decoded.g });
-        history.replaceState(null, '', window.location.pathname + window.location.search);
-        showToast('🎉 手機已成功完成私人雲端配對，正在同步…');
-        return true;
-      }
-    } catch {}
-    return false;
+    const isLineWebview = /Line\//i.test(navigator.userAgent || '');
+    const parsed = parsePairingString(hash);
+    if (!parsed) return false;
+    saveCloudCred(parsed);
+    if (isLineWebview) {
+      // 在 LINE 內建瀏覽器保留 #pair，方便使用者點「用 Safari 開啟」時把配對資訊一起帶過去！
+      showToast('已配對！若要加到 iPhone 桌面，請點右下角「用 Safari 開啟」');
+    } else {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+      showToast('🎉 已成功完成私人雲端配對，正在同步…');
+    }
+    return true;
   }
 
   function loadRemoteCache() {
@@ -901,8 +916,8 @@
           <div class="sync-status-box">${escapeHtml(cloudStatusMsg)}</div>
           <p style="margin:0 0 8px;">使用您自己的 GitHub <strong>私人 Secret Gist</strong>（免費且完全私密，別人看不到）。只要填一次 Token，之後電腦與手機就會自動同步！</p>
           <div class="form-field">
-            <label>1. GitHub 同步金鑰（僅勾選 gist 權限即可）</label>
-            <input type="password" id="cloud-token-input" placeholder="貼上 ghp_... 金鑰" value="${escapeHtml(cloudCred.token)}" autocomplete="off" />
+            <label>1. GitHub 同步金鑰（也可以直接貼「手機一鍵配對網址」！）</label>
+            <input type="password" id="cloud-token-input" placeholder="貼上 ghp_... 金鑰，或直接貼整串配對網址" value="${escapeHtml(cloudCred.token)}" autocomplete="off" />
           </div>
           <div class="form-field">
             <label>2. 私人 Gist ID（留空會自動幫您新建一個私人空間）</label>
@@ -1424,10 +1439,15 @@
     const saveCloudBtn = document.getElementById('save-cloud-btn');
     if (saveCloudBtn) {
       saveCloudBtn.addEventListener('click', async () => {
-        const token = document.getElementById('cloud-token-input').value.trim();
+        let token = document.getElementById('cloud-token-input').value.trim();
         let gistId = document.getElementById('cloud-gist-input').value.trim();
+        const fromPair = parsePairingString(token);
+        if (fromPair) {
+          token = fromPair.token;
+          gistId = fromPair.gistId;
+        }
         if (!token) {
-          showToast('請先貼上您的 GitHub 同步金鑰喔！');
+          showToast('請先貼上您的 GitHub 同步金鑰或整串配對網址喔！');
           return;
         }
         saveCloudBtn.disabled = true;
