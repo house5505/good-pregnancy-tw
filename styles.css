@@ -266,6 +266,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
 }
 
 .spotlight-title {
@@ -276,22 +277,111 @@ html, body {
   gap: 6px;
 }
 
+.spotlight-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .spotlight-hint {
   font-size: 11.5px;
   color: var(--text-muted);
+}
+
+.spotlight-arrows {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.spotlight-arrow-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease, transform 0.12s ease;
+}
+
+.spotlight-arrow-btn:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #FFFFFF;
+}
+
+.spotlight-arrow-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.spotlight-arrow-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.spotlight-wrap {
+  position: relative;
+}
+
+.spotlight-edge-btn {
+  display: none;
 }
 
 .spotlight-track {
   display: flex;
   gap: 11px;
   overflow-x: auto;
-  padding: 2px 16px 10px;
-  scroll-snap-type: x mandatory;
+  padding: 2px 16px 12px;
+  scroll-snap-type: x proximity;
+  scroll-behavior: smooth;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 
 .spotlight-track::-webkit-scrollbar {
   display: none;
+}
+
+.spotlight-track.is-dragging {
+  scroll-snap-type: none;
+  scroll-behavior: auto;
+  cursor: grabbing;
+  user-select: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .spotlight-track {
+    cursor: grab;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+    padding-bottom: 14px;
+  }
+
+  .spotlight-track::-webkit-scrollbar {
+    display: block;
+    height: 6px;
+  }
+
+  .spotlight-track::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .spotlight-track::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 999px;
+  }
+
+  .spotlight-track::-webkit-scrollbar-thumb:hover {
+    background: var(--accent);
+  }
 }
 
 .spot-card {
@@ -307,6 +397,7 @@ html, body {
   flex-direction: column;
   gap: 8px;
   transition: transform 0.15s ease, border-color 0.15s ease;
+  user-select: none;
 }
 
 .spot-card:hover {
@@ -1195,6 +1286,50 @@ html, body {
   .settings-grid {
     padding-left: 0;
     padding-right: 0;
+  }
+
+  .spotlight-edge-btn {
+    position: absolute;
+    top: 44%;
+    transform: translateY(-50%);
+    z-index: 5;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+    background: var(--nav-bg);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: var(--text);
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: var(--shadow-md);
+    transition: opacity 0.18s ease, background-color 0.15s ease, transform 0.15s ease;
+  }
+
+  .spotlight-edge-btn.prev {
+    left: -14px;
+  }
+
+  .spotlight-edge-btn.next {
+    right: -14px;
+  }
+
+  .spotlight-edge-btn:hover:not(:disabled) {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #FFFFFF;
+    transform: translateY(-50%) scale(1.06);
+  }
+
+  .spotlight-edge-btn:disabled {
+    opacity: 0;
+    pointer-events: none;
   }
 
   .info-panel {

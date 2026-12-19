@@ -1,10 +1,10 @@
-const CACHE_NAME = 'good-pregnancy-tw-v8-linepair-20261217';
+const CACHE_NAME = 'good-pregnancy-tw-v9-carousel-20261219';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=8',
-  './data.js?v=8',
-  './app.js?v=8',
+  './styles.css?v=9',
+  './data.js?v=9',
+  './app.js?v=9',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',

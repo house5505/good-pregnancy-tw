@@ -36,6 +36,7 @@
   let searchQuery = '';
   let activeStoreArea = '新屋';
   let modalOpen = false;
+  let spotlightCleanup = null;
 
   function loadState() {
     try {
@@ -619,19 +620,29 @@
       <section class="spotlight-section" aria-label="網友與脆友爆推必搶精選">
         <div class="spotlight-head">
           <div class="spotlight-title">🔥 網友＆Threads 爆推必搶</div>
-          <span class="spotlight-hint">左右滑動看全部 ${hotItems.length} 筆 →</span>
-        </div>
-        <div class="spotlight-track">
-          ${hotItems.map((o) => `
-            <div class="spot-card" data-spot-id="${escapeHtml(o.id)}">
-              <div class="spot-top">
-                <div class="spot-icon">${escapeHtml(o.icon || '🎁')}</div>
-                <span class="cost-pill ${getCostPillClass(o)}">${escapeHtml(o.costBadge || o.costLabel)}</span>
-              </div>
-              <div class="spot-title">${escapeHtml(o.title)}</div>
-              <div class="spot-sub">${escapeHtml(o.valueHighlight)}</div>
+          <div class="spotlight-controls">
+            <span class="spotlight-hint">共 ${hotItems.length} 筆・拖曳或點箭頭</span>
+            <div class="spotlight-arrows">
+              <button type="button" class="spotlight-arrow-btn" data-spot-dir="-1" aria-label="往左看上一組">‹</button>
+              <button type="button" class="spotlight-arrow-btn" data-spot-dir="1" aria-label="往右看下一組">›</button>
             </div>
-          `).join('')}
+          </div>
+        </div>
+        <div class="spotlight-wrap">
+          <button type="button" class="spotlight-edge-btn prev" data-spot-dir="-1" aria-label="往左捲動">‹</button>
+          <div class="spotlight-track" id="spotlight-track">
+            ${hotItems.map((o) => `
+              <div class="spot-card" data-spot-id="${escapeHtml(o.id)}">
+                <div class="spot-top">
+                  <div class="spot-icon">${escapeHtml(o.icon || '🎁')}</div>
+                  <span class="cost-pill ${getCostPillClass(o)}">${escapeHtml(o.costBadge || o.costLabel)}</span>
+                </div>
+                <div class="spot-title">${escapeHtml(o.title)}</div>
+                <div class="spot-sub">${escapeHtml(o.valueHighlight)}</div>
+              </div>
+            `).join('')}
+          </div>
+          <button type="button" class="spotlight-edge-btn next" data-spot-dir="1" aria-label="往右捲動">›</button>
         </div>
       </section>
     `;
@@ -1304,10 +1315,99 @@
     }
   }
 
-  function bindDynamicEvents() {
-    document.querySelectorAll('.spot-card').forEach((card) => {
-      card.addEventListener('click', () => openOfferModal(card.dataset.spotId));
+  function bindSpotlightCarousel() {
+    if (typeof spotlightCleanup === 'function') {
+      spotlightCleanup();
+      spotlightCleanup = null;
+    }
+    const track = document.getElementById('spotlight-track');
+    if (!track) return;
+
+    const prevBtns = Array.from(document.querySelectorAll('[data-spot-dir="-1"]'));
+    const nextBtns = Array.from(document.querySelectorAll('[data-spot-dir="1"]'));
+
+    const updateNavButtons = () => {
+      const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+      const atStart = track.scrollLeft <= 4;
+      const atEnd = track.scrollLeft >= maxScroll - 4;
+      prevBtns.forEach((b) => { b.disabled = atStart; });
+      nextBtns.forEach((b) => { b.disabled = atEnd; });
+    };
+
+    const scrollByStep = (dir) => {
+      const step = Math.max(230, Math.round(track.clientWidth * 0.72));
+      track.scrollBy({ left: dir * step, behavior: 'smooth' });
+    };
+
+    prevBtns.forEach((b) => b.addEventListener('click', () => scrollByStep(-1)));
+    nextBtns.forEach((b) => b.addEventListener('click', () => scrollByStep(1)));
+    track.addEventListener('scroll', updateNavButtons, { passive: true });
+    requestAnimationFrame(updateNavButtons);
+
+    // 電腦滑鼠按住拖曳左右滑動（區分拖曳與點擊，不誤開卡片）
+    let isPointerDown = false;
+    let startX = 0;
+    let startScrollLeft = 0;
+    let dragged = false;
+
+    track.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      isPointerDown = true;
+      dragged = false;
+      startX = e.pageX;
+      startScrollLeft = track.scrollLeft;
+      track.classList.add('is-dragging');
     });
+
+    const onMouseMove = (e) => {
+      if (!isPointerDown) return;
+      const dx = e.pageX - startX;
+      if (Math.abs(dx) > 5) dragged = true;
+      track.scrollLeft = startScrollLeft - dx;
+    };
+
+    const stopDrag = () => {
+      if (!isPointerDown) return;
+      isPointerDown = false;
+      track.classList.remove('is-dragging');
+      setTimeout(() => { dragged = false; }, 60);
+    };
+
+    window.addEventListener('resize', updateNavButtons, { passive: true });
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', stopDrag);
+    track.addEventListener('mouseleave', () => {
+      if (isPointerDown) stopDrag();
+    });
+
+    spotlightCleanup = () => {
+      window.removeEventListener('resize', updateNavButtons);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', stopDrag);
+    };
+
+    // Shift + 滾輪 或 觸控板橫向滑動支援
+    track.addEventListener('wheel', (e) => {
+      if (e.shiftKey && Math.abs(e.deltaY) > 0) {
+        e.preventDefault();
+        track.scrollLeft += e.deltaY;
+      }
+    }, { passive: false });
+
+    track.querySelectorAll('.spot-card').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (dragged) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        openOfferModal(card.dataset.spotId);
+      });
+    });
+  }
+
+  function bindDynamicEvents() {
+    bindSpotlightCarousel();
 
     document.querySelectorAll('.offer-card').forEach((card) => {
       card.addEventListener('click', (e) => {
